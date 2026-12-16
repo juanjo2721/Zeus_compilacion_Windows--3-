@@ -1,0 +1,21 @@
+# Bases de datos y respaldos (datos reales, no subir)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+Respaldos/
+Pruebas de respaldo/
+
+# Exportaciones de datos
+Asignaciones_*.csv
+
+# Compilacion (PyInstaller)
+build/
+dist/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
