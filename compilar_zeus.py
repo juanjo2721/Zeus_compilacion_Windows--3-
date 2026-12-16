@@ -23,7 +23,7 @@ def compilar():
         subprocess.run([sys.executable, '-m', 'venv', str(entorno)], check=True)
         python = entorno / 'Scripts' / 'python.exe'
         subprocess.run([str(python), '-m', 'pip', 'install',
-                        'customtkinter==5.2.2', 'pyinstaller>=6.11,<7'], check=True)
+                        'customtkinter==5.2.2', 'openpyxl==3.1.5', 'pyinstaller>=6.11,<7'], check=True)
         subprocess.run([
             str(python), '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
             '--name', 'Zeus', '--collect-data', 'customtkinter', '--distpath', str(salida),

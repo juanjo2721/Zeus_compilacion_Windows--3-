@@ -204,6 +204,77 @@ def preparar_disponibilidad():
         conexion.close()
 
 
+HOJAS_INVENTARIO = (('Números', 'NUMERO'), ('Chips', 'CHIP'), ('Dorsales', 'DORSAL'))
+
+
+def consultar_inventario_bloques(conexion, tipo):
+    """Agrupa todo el stock cargado de un tipo en bloques consecutivos."""
+    return conexion.execute("""
+        WITH unidades AS (
+            SELECT n.id_rango_stock, COALESCE(n.color, '') AS color, n.estado,
+                   n.id_asignacion, n.numero,
+                   n.numero - ROW_NUMBER() OVER (
+                       PARTITION BY n.id_rango_stock, COALESCE(n.color, ''), n.estado,
+                                    COALESCE(n.id_asignacion, -1)
+                       ORDER BY n.numero) AS grupo
+            FROM numeros_stock n
+            WHERE n.tipo_elemento = ?
+        )
+        SELECT u.id_rango_stock, u.color, u.estado, MIN(u.numero), MAX(u.numero), COUNT(*),
+               COALESCE(e.nombre_evento, ''), COALESCE(r.observacion, ''), COALESCE(r.fecha_carga, '')
+        FROM unidades u
+        LEFT JOIN rangos_stock r ON r.id_rango_stock = u.id_rango_stock
+        LEFT JOIN asignaciones_evento a ON a.id_asignacion = u.id_asignacion
+        LEFT JOIN eventos e ON e.id_evento = a.id_evento
+        GROUP BY u.id_rango_stock, u.color, u.estado, u.id_asignacion, u.grupo
+        ORDER BY u.color, MIN(u.numero), u.id_rango_stock
+    """, (tipo,)).fetchall()
+
+
+def exportar_inventario_xlsx(archivo):
+    """Guarda el inventario completo en un Excel con una hoja por tipo de producto."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    columnas = ['Lote', 'Color', 'Estado', 'Desde', 'Hasta', 'Cantidad',
+                'Evento asignado', 'Observacion del lote', 'Fecha de carga']
+    anchos = [8, 14, 13, 10, 10, 10, 28, 32, 19]
+
+    with closing(conectar()) as conexion:
+        datos = {hoja: consultar_inventario_bloques(conexion, tipo) for hoja, tipo in HOJAS_INVENTARIO}
+
+    libro = Workbook()
+    libro.remove(libro.active)
+    encabezado = Font(bold=True, color='FFFFFF')
+    relleno = PatternFill('solid', fgColor='246A56')
+    cantidades = {}
+    for hoja, filas in datos.items():
+        ws = libro.create_sheet(hoja)
+        ws.append(columnas)
+        for celda in ws[1]:
+            celda.font = encabezado
+            celda.fill = relleno
+        for fila in filas:
+            ws.append(fila)
+            for celda in ws[ws.max_row]:
+                # Texto que empieza con "=" se guarda como texto, nunca como formula.
+                if isinstance(celda.value, str) and celda.value.startswith('='):
+                    celda.data_type = 's'
+        total = sum(fila[5] for fila in filas)
+        cantidades[hoja] = total
+        ws.append([])
+        ws.append(['Total', None, None, None, None, total])
+        ws.cell(ws.max_row, 1).font = Font(bold=True)
+        ws.cell(ws.max_row, 6).font = Font(bold=True)
+        ws.freeze_panes = 'A2'
+        ws.auto_filter.ref = f'A1:{get_column_letter(len(columnas))}{max(len(filas) + 1, 1)}'
+        for i, ancho in enumerate(anchos, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = ancho
+    libro.save(archivo)
+    return cantidades
+
+
 def preparar_auditoria_lotes(conexion):
     conexion.execute("""CREATE TABLE IF NOT EXISTS auditoria_lotes (
         id_cambio INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2521,36 +2592,41 @@ class AppPMC(ctk.CTk):
         return len(datos)
 
     def exportar_disponibilidad(self):
-        conexion = conectar()
-        cursor = conexion.cursor()
-
-        cursor.execute("""
-        SELECT
-            id_rango_stock,
-            tipo_elemento,
-            COALESCE(color, ''),
-            estado,
-            desde,
-            hasta,
-            cantidad
-        FROM vista_disponibilidad_stock
-        ORDER BY color, desde
-        """)
-
-        datos = cursor.fetchall()
-        conexion.close()
-
-        archivo = "disponibilidad_stock_v2.csv"
-
-        with open(archivo, "w", newline="", encoding="utf-8") as f:
-            escritor = csv.writer(f)
-            escritor.writerow(["Lote", "Tipo", "Color", "Estado", "Desde", "Hasta", "Cantidad"])
-            escritor.writerows(datos)
-
-        messagebox.showinfo(
-            "Exportacion completada",
-            f"Archivo generado correctamente:\n{archivo}"
+        archivo = filedialog.asksaveasfilename(
+            parent=self, title='Guardar inventario completo',
+            defaultextension='.xlsx', filetypes=[('Libro de Excel', '*.xlsx')],
+            initialdir=str(DIRECTORIO_PROGRAMA),
+            initialfile=f"inventario_zeus_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
         )
+        if not archivo:
+            return
+        try:
+            cantidades = exportar_inventario_xlsx(archivo)
+        except ImportError:
+            messagebox.showerror('Falta un componente',
+                'No se encontro la libreria openpyxl, necesaria para crear el Excel.\n\n'
+                'Volve a compilar Zeus con Compilar_Zeus.cmd o instala openpyxl.', parent=self)
+            return
+        except PermissionError:
+            messagebox.showerror('No se pudo guardar',
+                f'Windows no permitio escribir el archivo:\n{archivo}\n\n'
+                'Si esta abierto en Excel, cerralo y volve a intentar.', parent=self)
+            return
+        except Exception as exc:
+            messagebox.showerror('No se pudo exportar', f'{exc}', parent=self)
+            return
+        detalle = '\n'.join(f'{hoja}: {cantidad:,} unidades' for hoja, cantidad in cantidades.items())
+        if messagebox.askyesno('Exportacion completada',
+                f'Inventario guardado en:\n{archivo}\n\n{detalle}\n\nQueres abrir el archivo ahora?',
+                parent=self):
+            try:
+                if sys.platform == 'win32':
+                    os.startfile(archivo)
+                else:
+                    comando = 'open' if sys.platform == 'darwin' else 'xdg-open'
+                    subprocess.Popen([comando, archivo])
+            except OSError as exc:
+                messagebox.showerror('No se pudo abrir el archivo', str(exc), parent=self)
 
     def crear_respaldo_manual(self):
         try:
