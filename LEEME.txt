@@ -1,0 +1,54 @@
+ZEUS | CRONOS - COMPILACION PARA WINDOWS
+
+1. Extrae el ZIP en una carpeta nueva. No lo extraigas sobre tu proyecto actual.
+2. Hace doble clic en Compilar_Zeus.cmd. Para compilar necesitas Python e internet.
+3. El resultado queda en %USERPROFILE%\CronosLocal\Zeus\Distribuciones,
+   fuera de OneDrive. Pega esa ruta en la barra del Explorador de Windows.
+   Entra en Zeus_<fecha>_<sufijo>\Zeus; la consola muestra la ruta exacta.
+   Conserva toda esa carpeta, incluido _internal. No muevas solo Zeus.exe.
+4. Cerra el Zeus anterior. Para la primera prueba, coloca una copia de un
+   respaldo verificado junto a Zeus.exe y nombrala pmc_inventario_v2.db.
+   No muevas ni reemplaces tu base original.
+5. Abri Zeus.exe. Revisa Inventario, Asignaciones y Seguridad > Probar un respaldo.
+   Para probar la recuperacion podes elegir un .db de tu carpeta Respaldos anterior.
+   La ventana COPIA DE PRUEBA trabaja en una base separada.
+6. Solo despues de probar todo, prepara una copia reciente de tu base operativa.
+   Cerra ambas versiones antes de sustituir la base de ensayo de la carpeta nueva.
+   Usa una sola instalacion como inventario activo: los datos no se sincronizan.
+
+Para acceso directo: clic derecho en Zeus.exe, Mostrar mas opciones si aparece,
+Enviar a > Escritorio (crear acceso directo).
+
+El paquete fuente no incluye datos de inventario ni respaldos.
+El ejecutable y _internal deben permanecer juntos en una carpeta con permiso
+de escritura. No hace falta instalar Python para usar el resultado compilado.
+
+DIVIDIR UN LOTE CARGADO
+
+En Inventario > Lotes cargados, selecciona un lote, abri Detalle / corregir
+lote y elegi Dividir en tramos. Escribi un intervalo por linea, por ejemplo:
+8500-9000
+9300-9999
+Indica el motivo y revisa las unidades que se agregan o retiran.
+El sistema crea un respaldo antes de guardar. Los huecos quedan archivados,
+fuera del stock disponible, sin borrar el historial. Los otros lotes no cambian.
+Si hay asignaciones vigentes o unidades no disponibles, la division se bloquea.
+
+Si usas Zeus desde Python, con la aplicacion cerrada podes reemplazar solo
+app_pmc_v2.py por el de este ZIP. Conserva tu base y los demas archivos.
+
+CAMBIOS POR RANGO EN ASIGNACIONES
+
+Usa Asignaciones > Anular por rango para devolver a DISPONIBLE los numeros
+asignados dentro del intervalo. Elegi evento y distancia, completa Desde y Hasta
+(ambos inclusive), indica el motivo y revisa la vista previa. Si un bloque queda
+anulado parcialmente, los tramos que siguen asignados aparecen con nuevos IDs.
+La exportacion normal excluye el tramo cancelado.
+
+Usa Asignaciones > Usar sobrantes para marcar como USADO un tramo sobrante de
+un evento y distancia. Solo afecta a numeros que siguen siendo sobrantes de
+ese origen; no cambia otros lotes sin ese vinculo ni numeros ya reasignados.
+Los numeros usados no aparecen en disponibilidad.
+
+Las dos acciones muestran las piezas concretas por lote antes de guardar,
+crean un respaldo y registran el motivo. No se borra la base de inventario.
