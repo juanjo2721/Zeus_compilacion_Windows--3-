@@ -1,0 +1,54 @@
+# Compila Zeus.exe en Windows con compilar_zeus.py y sube la carpeta onedir como artefacto.
+name: Compilar Zeus (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      # SUPUESTO: Python 3.12. El script no fija version; cambiala si usas otra en tu PC.
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compilar con compilar_zeus.py
+        shell: pwsh
+        run: python compilar_zeus.py
+
+      # El script deja el resultado en %USERPROFILE%\CronosLocal\Zeus\Distribuciones\Zeus_<fecha>_<sufijo>\Zeus.
+      # En un runner limpio hay una sola carpeta, pero tomamos la mas reciente por las dudas.
+      - name: Ubicar la carpeta Zeus generada
+        id: ubicar
+        shell: pwsh
+        run: |
+          $base = Join-Path $HOME 'CronosLocal\Zeus\Distribuciones'
+          $ultima = Get-ChildItem $base -Directory | Sort-Object LastWriteTime | Select-Object -Last 1
+          $zeus = Join-Path $ultima.FullName 'Zeus'
+          if (-not (Test-Path (Join-Path $zeus 'Zeus.exe'))) { throw "No se encontro Zeus.exe en $zeus" }
+          if (-not (Test-Path (Join-Path $zeus '_internal'))) { throw "Falta la carpeta _internal en $zeus" }
+          # El paquete no debe llevar bases de datos ni respaldos.
+          $bases = Get-ChildItem $zeus -Recurse -Include *.db
+          if ($bases) { throw "La salida contiene archivos .db: $($bases.FullName -join ', ')" }
+          "carpeta=$zeus" >> $env:GITHUB_OUTPUT
+          Get-ChildItem $zeus
+
+      - name: Subir Zeus como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zeus-windows-${{ github.sha }}
+          path: ${{ steps.ubicar.outputs.carpeta }}
+          if-no-files-found: error
+          retention-days: 14
