@@ -35,6 +35,19 @@ def conectar():
     return sqlite3.connect(DB_NAME)
 
 
+def colores_cargados():
+    """Colores ya usados en el stock (dorsales y numeros), sin repetir."""
+    conexion = conectar()
+    try:
+        return [r[0] for r in conexion.execute("""
+            SELECT DISTINCT UPPER(TRIM(color)) FROM rangos_stock
+            WHERE color IS NOT NULL AND TRIM(color) <> '' ORDER BY 1""")]
+    except sqlite3.Error:
+        return []
+    finally:
+        conexion.close()
+
+
 def consultar_totales_color(tipo='NUMERO'):
     if tipo not in ('NUMERO', 'DORSAL', 'CHIP'):
         raise ValueError('Tipo de elemento no valido.')
@@ -1254,7 +1267,8 @@ class AppPMC(ctk.CTk):
         ctk.CTkOptionMenu(
             ventana,
             variable=tipo_var,
-            values=["DORSAL", "CHIP", "NUMERO"]
+            values=["DORSAL", "CHIP", "NUMERO"],
+            command=lambda valor: cambiar_tipo(valor)
         ).pack(pady=5)
 
         ctk.CTkLabel(ventana, text="Numero desde:").pack(pady=(10, 5))
@@ -1266,8 +1280,39 @@ class AppPMC(ctk.CTk):
         entrada_hasta.pack(pady=5)
 
         ctk.CTkLabel(ventana, text="Color:").pack(pady=(10, 5))
-        entrada_color = ctk.CTkEntry(ventana, width=240)
-        entrada_color.pack(pady=5)
+        nuevo_color = "+ Nuevo color..."
+        colores = colores_cargados()
+        color_var = ctk.StringVar(value=colores[0] if colores else nuevo_color)
+        ultimo_color = [color_var.get()]
+
+        def elegir_color(valor):
+            if valor != nuevo_color:
+                ultimo_color[0] = valor
+                return
+            texto = simpledialog.askstring(
+                "Nuevo color", "Nombre del nuevo color:", parent=ventana)
+            texto = (texto or "").strip().upper()
+            if not texto:
+                color_var.set(ultimo_color[0])
+                return
+            if texto not in colores:
+                colores.append(texto)
+                colores.sort()
+                menu_color.configure(values=colores + [nuevo_color])
+            color_var.set(texto)
+            ultimo_color[0] = texto
+
+        menu_color = ctk.CTkOptionMenu(
+            ventana,
+            variable=color_var,
+            values=colores + [nuevo_color],
+            command=elegir_color,
+            width=240
+        )
+        menu_color.pack(pady=5)
+
+        def cambiar_tipo(valor):
+            menu_color.configure(state="disabled" if valor == "CHIP" else "normal")
 
         ctk.CTkLabel(ventana, text="Observacion:").pack(pady=(10, 5))
         entrada_obs = ctk.CTkEntry(ventana, width=300)
@@ -1282,7 +1327,9 @@ class AppPMC(ctk.CTk):
                 return
 
             tipo = tipo_var.get()
-            color = entrada_color.get().strip().upper()
+            color = color_var.get().strip().upper()
+            if color == nuevo_color.upper():
+                color = ""
             observacion = entrada_obs.get().strip()
 
             if desde > hasta:
@@ -1711,7 +1758,9 @@ class AppPMC(ctk.CTk):
         entrada_cantidad.pack(pady=5)
 
         def buscar():
-            color = entrada_color.get().strip().upper()
+            color = color_var.get().strip().upper()
+            if color == nuevo_color.upper():
+                color = ""
 
             try:
                 cantidad = int(entrada_cantidad.get())
@@ -1932,8 +1981,39 @@ class AppPMC(ctk.CTk):
         distancia_menu.pack(pady=5)
 
         ctk.CTkLabel(ventana, text="Color:").pack(pady=(10, 5))
-        entrada_color = ctk.CTkEntry(ventana, width=240)
-        entrada_color.pack(pady=5)
+        nuevo_color = "+ Nuevo color..."
+        colores = colores_cargados()
+        color_var = ctk.StringVar(value=colores[0] if colores else nuevo_color)
+        ultimo_color = [color_var.get()]
+
+        def elegir_color(valor):
+            if valor != nuevo_color:
+                ultimo_color[0] = valor
+                return
+            texto = simpledialog.askstring(
+                "Nuevo color", "Nombre del nuevo color:", parent=ventana)
+            texto = (texto or "").strip().upper()
+            if not texto:
+                color_var.set(ultimo_color[0])
+                return
+            if texto not in colores:
+                colores.append(texto)
+                colores.sort()
+                menu_color.configure(values=colores + [nuevo_color])
+            color_var.set(texto)
+            ultimo_color[0] = texto
+
+        menu_color = ctk.CTkOptionMenu(
+            ventana,
+            variable=color_var,
+            values=colores + [nuevo_color],
+            command=elegir_color,
+            width=240
+        )
+        menu_color.pack(pady=5)
+
+        def cambiar_tipo(valor):
+            menu_color.configure(state="disabled" if valor == "CHIP" else "normal")
 
         ctk.CTkLabel(ventana, text="Numero desde:").pack(pady=(10, 5))
         entrada_desde = ctk.CTkEntry(ventana, width=240)
@@ -1962,7 +2042,9 @@ class AppPMC(ctk.CTk):
                 messagebox.showerror("Error", "Desde y hasta deben ser numericos.")
                 return
 
-            color = entrada_color.get().strip().upper()
+            color = color_var.get().strip().upper()
+            if color == nuevo_color.upper():
+                color = ""
             observacion = entrada_obs.get().strip()
 
             if not color:
