@@ -1758,9 +1758,7 @@ class AppPMC(ctk.CTk):
         entrada_cantidad.pack(pady=5)
 
         def buscar():
-            color = color_var.get().strip().upper()
-            if color == nuevo_color.upper():
-                color = ""
+            color = entrada_color.get().strip().upper()
 
             try:
                 cantidad = int(entrada_cantidad.get())
@@ -1981,39 +1979,8 @@ class AppPMC(ctk.CTk):
         distancia_menu.pack(pady=5)
 
         ctk.CTkLabel(ventana, text="Color:").pack(pady=(10, 5))
-        nuevo_color = "+ Nuevo color..."
-        colores = colores_cargados()
-        color_var = ctk.StringVar(value=colores[0] if colores else nuevo_color)
-        ultimo_color = [color_var.get()]
-
-        def elegir_color(valor):
-            if valor != nuevo_color:
-                ultimo_color[0] = valor
-                return
-            texto = simpledialog.askstring(
-                "Nuevo color", "Nombre del nuevo color:", parent=ventana)
-            texto = (texto or "").strip().upper()
-            if not texto:
-                color_var.set(ultimo_color[0])
-                return
-            if texto not in colores:
-                colores.append(texto)
-                colores.sort()
-                menu_color.configure(values=colores + [nuevo_color])
-            color_var.set(texto)
-            ultimo_color[0] = texto
-
-        menu_color = ctk.CTkOptionMenu(
-            ventana,
-            variable=color_var,
-            values=colores + [nuevo_color],
-            command=elegir_color,
-            width=240
-        )
-        menu_color.pack(pady=5)
-
-        def cambiar_tipo(valor):
-            menu_color.configure(state="disabled" if valor == "CHIP" else "normal")
+        entrada_color = ctk.CTkEntry(ventana, width=240)
+        entrada_color.pack(pady=5)
 
         ctk.CTkLabel(ventana, text="Numero desde:").pack(pady=(10, 5))
         entrada_desde = ctk.CTkEntry(ventana, width=240)
@@ -2042,9 +2009,7 @@ class AppPMC(ctk.CTk):
                 messagebox.showerror("Error", "Desde y hasta deben ser numericos.")
                 return
 
-            color = color_var.get().strip().upper()
-            if color == nuevo_color.upper():
-                color = ""
+            color = entrada_color.get().strip().upper()
             observacion = entrada_obs.get().strip()
 
             if not color:
