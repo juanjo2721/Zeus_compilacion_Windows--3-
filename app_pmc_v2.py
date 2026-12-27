@@ -59,6 +59,42 @@ def normalizar_fechas_eventos():
                     db.execute('UPDATE eventos SET fecha_evento=? WHERE id_evento=?', (nueva, id_evento))
 
 
+def km_de_distancia(nombre):
+    """Kilometros escritos en el nombre ('10K', '21,1 km'), o None si no los tiene ('NIÑOS')."""
+    hallado = re.search(r'(?<![\d.,])(\d{1,3}(?:[.,]\d{1,3})?)\s?KM?(?![^\W\d_])', nombre, re.IGNORECASE)
+    if not hallado:
+        return None
+    km = float(hallado.group(1).replace(',', '.'))
+    return int(km) if km.is_integer() else km
+
+
+def ficha_poseidon(conexion, id_evento):
+    """Datos del evento con el formato de ficha (.json) que abre Poseidon.
+
+    Lo que Zeus no guarda (horarios, lugar, precios) va vacio para completarlo en Poseidon.
+    """
+    evento = conexion.execute(
+        'SELECT nombre_evento, fecha_evento FROM eventos WHERE id_evento=?', (id_evento,)).fetchone()
+    if evento is None:
+        raise ValueError('El evento ya no existe.')
+    nombre, fecha = evento
+    try:
+        fecha = normalizar_fecha(fecha)
+    except ValueError:
+        fecha = ''
+    distancias = [
+        {'label': distancia, 'km': km_de_distancia(distancia), 'price': None, 'startTime': ''}
+        for distancia, in conexion.execute("""SELECT d.nombre_distancia
+            FROM eventos_distancias ed JOIN distancias d ON d.id_distancia=ed.id_distancia
+            WHERE ed.id_evento=? ORDER BY d.nombre_distancia""", (id_evento,))
+    ]
+    distancias.sort(key=lambda d: -(d['km'] or 0))
+    return {
+        'name': nombre, 'date': fecha, 'startTime': '', 'endTime': '', 'venue': '',
+        'registrationClose': '', 'kitPickup': '', 'contact': '', 'distances': distancias,
+    }
+
+
 def colores_cargados():
     """Colores ya usados en el stock (dorsales y numeros), sin repetir."""
     conexion = conectar()
@@ -938,7 +974,8 @@ class AppPMC(ctk.CTk):
         self.crear_titulo('Eventos y distancias', 'Organizá las carreras y las distancias habilitadas para cada evento.')
         self.crear_acciones([('Crear evento', self.abrir_crear_evento),
                              ('Crear distancia', self.abrir_crear_distancia),
-                             ('Vincular distancia', self.abrir_asignar_distancia_evento)])
+                             ('Vincular distancia', self.abrir_asignar_distancia_evento),
+                             ('Exportar a Poseidon', self.abrir_exportar_poseidon)])
         with closing(conectar()) as db:
             filas = db.execute("""SELECT e.id_evento,e.nombre_evento,e.fecha_evento,
                 COALESCE(GROUP_CONCAT(d.nombre_distancia, ', '),'Sin distancias')
@@ -979,6 +1016,57 @@ class AppPMC(ctk.CTk):
         ctk.CTkButton(area, text='Limpiar base de datos', command=self.limpiar_base,
             fg_color=UI['papel'], text_color=UI['rojo'], border_color=UI['rojo'],
             border_width=1, hover_color='#F8E8E8', height=36).pack(anchor='w')
+
+    def abrir_exportar_poseidon(self):
+        with closing(conectar()) as db:
+            eventos = db.execute("""SELECT id_evento, nombre_evento FROM eventos
+                ORDER BY fecha_evento DESC, nombre_evento""").fetchall()
+        if not eventos:
+            messagebox.showinfo('Exportar a Poseidon', 'Primero crea un evento.', parent=self)
+            return
+        ventana = ctk.CTkToplevel(self)
+        ventana.title('Exportar a Poseidon')
+        ventana.geometry('460x260')
+        ventana.transient(self)
+        ventana.grab_set()
+
+        opciones = {f'#{ident} - {nombre}': ident for ident, nombre in eventos}
+        seleccion = ctk.StringVar(value=next(iter(opciones)))
+        ctk.CTkLabel(ventana, text='Evento', font=('Arial', 16, 'bold')).pack(pady=(20, 8))
+        ctk.CTkOptionMenu(ventana, variable=seleccion, values=list(opciones), width=370).pack(pady=8)
+        ctk.CTkLabel(ventana, wraplength=380, text=(
+            'Guarda la ficha con el nombre, la fecha y las distancias. '
+            'En Poseidon completas horarios, lugar y precios.')).pack(pady=8)
+
+        def guardar():
+            id_evento = opciones[seleccion.get()]
+            archivo = filedialog.asksaveasfilename(
+                parent=ventana, title='Guardar ficha para Poseidon',
+                defaultextension='.json', filetypes=[('Ficha de Poseidon', '*.json')],
+                initialfile=f'ficha_poseidon_evento_{id_evento}.json'
+            )
+            if not archivo:
+                return
+            try:
+                with closing(conectar()) as db:
+                    ficha = ficha_poseidon(db, id_evento)
+                Path(archivo).write_text(json.dumps(ficha, ensure_ascii=False, indent=2), encoding='utf-8')
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                messagebox.showerror('No se pudo exportar', str(exc), parent=ventana)
+                return
+            avisos = []
+            if not ficha['date']:
+                avisos.append('La fecha guardada en Zeus no es valida: completala en Poseidon.')
+            if not ficha['distances']:
+                avisos.append('El evento no tiene distancias vinculadas.')
+            sin_km = [d['label'] for d in ficha['distances'] if d['km'] is None]
+            if sin_km:
+                avisos.append('Completa los km en Poseidon para: ' + ', '.join(sin_km) + '.')
+            messagebox.showinfo('Ficha guardada', '\n\n'.join(
+                [archivo, 'Abrila en Poseidon con el boton Cargar ficha.'] + avisos), parent=ventana)
+            ventana.destroy()
+
+        ctk.CTkButton(ventana, text='Guardar ficha', command=guardar).pack(pady=10)
 
     def abrir_crear_evento(self):
         ventana = ctk.CTkToplevel(self)
