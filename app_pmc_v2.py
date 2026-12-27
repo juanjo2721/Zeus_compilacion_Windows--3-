@@ -35,6 +35,30 @@ def conectar():
     return sqlite3.connect(DB_NAME)
 
 
+def normalizar_fecha(texto):
+    """Devuelve la fecha como YYYY-MM-DD, el unico formato que se ordena bien como texto."""
+    limpio = str(texto or '').strip().replace('/', '-')
+    for formato in ('%Y-%m-%d', '%d-%m-%Y'):
+        try:
+            return datetime.strptime(limpio, formato).strftime('%Y-%m-%d')
+        except ValueError:
+            continue
+    raise ValueError('Fecha no valida. Usa DD-MM-AAAA o AAAA-MM-DD, por ejemplo 21-11-2026.')
+
+
+def normalizar_fechas_eventos():
+    """Convierte las fechas guardadas antes de validar el formato. Las ilegibles no se tocan."""
+    with closing(conectar()) as db:
+        with db:
+            for id_evento, fecha in db.execute('SELECT id_evento, fecha_evento FROM eventos').fetchall():
+                try:
+                    nueva = normalizar_fecha(fecha)
+                except ValueError:
+                    continue
+                if nueva != fecha:
+                    db.execute('UPDATE eventos SET fecha_evento=? WHERE id_evento=?', (nueva, id_evento))
+
+
 def colores_cargados():
     """Colores ya usados en el stock (dorsales y numeros), sin repetir."""
     conexion = conectar()
@@ -157,6 +181,7 @@ def inicializar_base_protegida():
     try:
         actualizar_esquema(DB_NAME)
         preparar_disponibilidad()
+        normalizar_fechas_eventos()
     except Exception as exc:
         raise RuntimeError(
             f'No se pudo actualizar la estructura. No sigas operando hasta revisar el error.\n'
@@ -873,7 +898,7 @@ class AppPMC(ctk.CTk):
                 (SELECT 1 FROM auditoria_lotes l WHERE l.id_rango_stock=r.id_rango_stock AND l.accion='ANULAR')""").fetchone()[0]
             activas = db.execute("SELECT COUNT(*) FROM asignaciones_evento WHERE estado='ASIGNADO'").fetchone()[0]
             proximos = db.execute("""SELECT nombre_evento,fecha_evento FROM eventos
-                WHERE fecha_evento >= date('now','localtime') ORDER BY fecha_evento LIMIT 4""").fetchall()
+                WHERE date(fecha_evento) >= date('now','localtime') ORDER BY fecha_evento LIMIT 4""").fetchall()
         metricas = ctk.CTkFrame(area, fg_color='transparent')
         metricas.pack(fill='x', pady=(0, 20))
         for i, (titulo, valor, nota) in enumerate([
@@ -972,7 +997,7 @@ class AppPMC(ctk.CTk):
         entrada_nombre = ctk.CTkEntry(ventana, width=280)
         entrada_nombre.pack(pady=5)
 
-        ctk.CTkLabel(ventana, text="Fecha del evento YYYY-MM-DD:").pack(pady=(10, 5))
+        ctk.CTkLabel(ventana, text="Fecha del evento (DD-MM-AAAA):").pack(pady=(10, 5))
         entrada_fecha = ctk.CTkEntry(ventana, width=280)
         entrada_fecha.pack(pady=5)
 
@@ -981,7 +1006,12 @@ class AppPMC(ctk.CTk):
             fecha = entrada_fecha.get().strip()
 
             if not nombre or not fecha:
-                messagebox.showerror("Error", "Completa el nombre y la fecha.")
+                messagebox.showerror("Error", "Completa el nombre y la fecha.", parent=ventana)
+                return
+            try:
+                fecha = normalizar_fecha(fecha)
+            except ValueError as exc:
+                messagebox.showerror("Error", str(exc), parent=ventana)
                 return
 
             resultado = self.crear_evento(nombre, fecha)
