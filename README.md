@@ -4,10 +4,10 @@ Zeus is a Windows desktop app that tracks the bibs, timing chips and race number
 **Paraguay Marathon Club**. It answers the questions that come up before every race: which
 numbers are left, in which colour, and which ones are already reserved for another event.
 
-![Zeus home screen with stock totals and upcoming events](docs/home.png)
+![Zeus home screen: 10,433 numbers ready in 86 batches](docs/home.png)
 
-*The interface is in Spanish, the language of the team that uses it. Screenshots show
-fictional data.*
+*The real inventory in December 2026: 10,433 numbers ready to assign. The interface is in
+Spanish, the language of the team that uses it.*
 
 ## The problem
 
@@ -30,9 +30,9 @@ same race.
   assignment. Every change is recorded with its reason.
 - **Exports.** Full inventory to Excel, assignments and availability to CSV.
 
-| Totals by colour | Assignments |
+| Available blocks (real inventory) | Assignments (demo data) |
 |---|---|
-| ![Totals by colour table](docs/totals.png) | ![Assignments by event and distance](docs/assignments.png) |
+| ![Available blocks by batch, colour and range](docs/availability.png) | ![Assignments by event and distance](docs/assignments.png) |
 
 ## Keeping the data safe
 
