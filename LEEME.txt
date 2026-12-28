@@ -39,8 +39,9 @@ app_pmc_v2.py por el de este ZIP. Conserva tu base y los demas archivos.
 
 CAMBIOS POR RANGO EN ASIGNACIONES
 
-Usa Asignaciones > Anular por rango para devolver a DISPONIBLE los numeros
-asignados dentro del intervalo. Elegi evento y distancia, completa Desde y Hasta
+Usa Asignaciones > Anular por rango para devolver al stock los numeros
+asignados dentro del intervalo. Los que eran sobrantes de otro evento vuelven a
+ser SOBRANTE de ese evento; los demas quedan DISPONIBLE. Elegi evento y distancia, completa Desde y Hasta
 (ambos inclusive), indica el motivo y revisa la vista previa. Si un bloque queda
 anulado parcialmente, los tramos que siguen asignados aparecen con nuevos IDs.
 La exportacion normal excluye el tramo cancelado.
