@@ -95,7 +95,7 @@ def carpeta_respaldos():
     return Path(DB_NAME).resolve().parent / 'Respaldos'
 
 
-def crear_respaldo(motivo='manual'):
+def crear_respaldo(motivo='manual', antes_de_actualizar=False):
     origen = Path(DB_NAME).resolve()
     if not origen.is_file():
         raise FileNotFoundError(f'No se encontro la base de datos: {origen}')
@@ -104,11 +104,11 @@ def crear_respaldo(motivo='manual'):
     etiqueta = ''.join(c for c in motivo if c.isascii() and (c.isalnum() or c == '_')) or 'respaldo'
     fecha = datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')
     destino = carpeta / f'{origen.stem}_{fecha}_{etiqueta}_{uuid4().hex[:8]}.db'
-    copiar_base_verificada(origen, destino)
+    copiar_base_verificada(origen, destino, antes_de_actualizar)
     return destino
 
 
-def copiar_base_verificada(origen, destino):
+def copiar_base_verificada(origen, destino, antes_de_actualizar=False):
     descriptor, nombre_temporal = tempfile.mkstemp(prefix='.respaldo_', suffix='.tmp', dir=destino.parent)
     os.close(descriptor)
     temporal = Path(nombre_temporal)
@@ -128,8 +128,13 @@ def copiar_base_verificada(origen, destino):
                     raise RuntimeError('La copia no supero la verificacion de integridad.')
                 tablas = {r[0] for r in copia.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 necesarias = {'eventos', 'distancias', 'rangos_stock', 'numeros_stock', 'asignaciones_evento'}
-                if not necesarias.issubset(tablas):
-                    raise RuntimeError('La copia no contiene todas las tablas del inventario.')
+                # Al iniciar todavia puede faltar: preparar_disponibilidad la crea despues.
+                if not antes_de_actualizar:
+                    necesarias.add('eventos_distancias')
+                faltan = necesarias - tablas
+                if faltan:
+                    raise RuntimeError('La copia no contiene todas las tablas del inventario. '
+                                       f'Faltan: {", ".join(sorted(faltan))}.')
         if temporal.stat().st_size == 0:
             raise RuntimeError('El respaldo generado esta vacio.')
         # Windows necesita un descriptor con escritura para sincronizar el archivo.
@@ -177,7 +182,7 @@ def seleccionar_base_de_prueba(carpeta):
 
 
 def inicializar_base_protegida():
-    respaldo = crear_respaldo('antes_estructura')
+    respaldo = crear_respaldo('antes_estructura', antes_de_actualizar=True)
     try:
         actualizar_esquema(DB_NAME)
         preparar_disponibilidad()
@@ -209,6 +214,12 @@ def preparar_disponibilidad():
     try:
         with conexion:
             preparar_auditoria_lotes(conexion)
+            conexion.execute("""CREATE TABLE IF NOT EXISTS eventos_distancias (
+                id_evento_distancia INTEGER PRIMARY KEY AUTOINCREMENT,
+                id_evento INTEGER NOT NULL REFERENCES eventos(id_evento),
+                id_distancia INTEGER NOT NULL REFERENCES distancias(id_distancia),
+                UNIQUE(id_evento, id_distancia)
+            )""")
             conexion.execute("""CREATE TABLE IF NOT EXISTS auditoria_asignaciones (
                 id_cambio INTEGER PRIMARY KEY, accion TEXT NOT NULL,
                 motivo TEXT NOT NULL, detalle_json TEXT NOT NULL,
@@ -638,6 +649,10 @@ def aplicar_cambio_asignaciones(accion, evento, distancia, desde, hasta, motivo,
         if plan != esperado:
             raise ValueError('Las asignaciones cambiaron desde la vista previa. Revisa de nuevo.')
         respaldo = crear_respaldo('antes_' + accion.lower())
+        # Ultima asignacion que dejo cada numero como sobrante: al anular, vuelve a ella.
+        origen_sobrante = dict(db.execute("""SELECT h.id_numero_stock, MAX(h.id_asignacion)
+            FROM historial_stock_asignado h JOIN asignaciones_evento a ON a.id_asignacion=h.id_asignacion
+            WHERE a.estado='SOBRANTE' GROUP BY h.id_numero_stock""")) if accion == 'CANCELAR' else {}
         detalle = []
         for cabecera, filas, seleccion in plan:
             ident, inicio, fin, cantidad, _, color, observacion, fecha = cabecera
@@ -665,9 +680,10 @@ def aplicar_cambio_asignaciones(accion, evento, distancia, desde, hasta, motivo,
                 db.execute("""UPDATE asignaciones_evento SET estado='CANCELADO',
                     numero_desde=?,numero_hasta=?,cantidad=? WHERE id_asignacion=?""",
                     (primero, ultimo, len(seleccion), ident))
-                db.executemany("""UPDATE numeros_stock SET estado='DISPONIBLE', id_asignacion=NULL,
+                db.executemany("""UPDATE numeros_stock SET estado=?, id_asignacion=?,
                     observacion=? WHERE id_numero_stock=?""",
-                    (('Devuelto por anulacion: ' + motivo, stock) for stock, _, _, _ in seleccion))
+                    (('SOBRANTE' if stock in origen_sobrante else 'DISPONIBLE', origen_sobrante.get(stock),
+                      'Devuelto por anulacion: ' + motivo, stock) for stock, _, _, _ in seleccion))
             else:
                 db.executemany("""UPDATE numeros_stock SET estado='USADO', observacion=?
                     WHERE id_numero_stock=?""",
@@ -2341,7 +2357,7 @@ class AppPMC(ctk.CTk):
                 total = sum(len(s) for _, _, s in plan)
                 distintos = len({n for _, _, s in plan for _, n, _, _ in s})
                 omitidos = clave[3] - clave[2] + 1 - distintos
-                salida = 'Volverán a disponible' if cancelar else 'Saldrán de disponibilidad'
+                salida = 'Volverán al stock' if cancelar else 'Saldrán de disponibilidad'
                 resumen.insert('end', f'{salida}: {total} piezas ({distintos} números distintos).\n'
                                      f'Numeraciones sin cambios: {omitidos}.\n')
                 for cab, _, seleccion in plan:
@@ -2443,7 +2459,8 @@ class AppPMC(ctk.CTk):
                 'CANCELAR', *asignacion, 'Cancelacion individual', plan, solo_id=id_asignacion)
         except (ValueError, OSError, sqlite3.Error, RuntimeError) as exc:
             return f'No se pudo cancelar: {exc}'
-        return f'Asignacion cancelada. Volvieron a DISPONIBLE: {cantidad}.\n\nRespaldo: {respaldo}'
+        return (f'Asignacion cancelada. Volvieron a su estado anterior (DISPONIBLE o SOBRANTE): {cantidad}.'
+                f'\n\nRespaldo: {respaldo}')
 
     def abrir_finalizar_asignacion(self):
         ventana = ctk.CTkToplevel(self)
