@@ -29,6 +29,8 @@ same race.
 - **Corrections with a history.** Fix, split or void a batch, or cancel part of an
   assignment. Every change is recorded with its reason.
 - **Exports.** Full inventory to Excel, assignments and availability to CSV.
+- **Feeds Poseidon.** Export an event (name, date, distances) as the brief that Poseidon loads,
+  so nobody types it twice.
 
 | Available blocks (real inventory) | Assignments (demo data) |
 |---|---|
